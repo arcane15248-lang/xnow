@@ -1,0 +1,81 @@
+name: Test Echo Bot (realtime)
+
+# Manual-only workflow to verify the echo bot end-to-end in real time:
+# starts the bounded echobot and, from 1-3 test accounts, sends unique
+# marker messages and waits for the bot's echo.
+#
+# Requires (see README):
+#   DELTACHAT_EMAIL / DELTACHAT_PASSWORD   bot credentials
+#   TEST_1_EMAIL / TEST_1_PASSWORD         test account 1 (required)
+#   TEST_2_EMAIL / TEST_2_PASSWORD         test account 2 (optional)
+#   TEST_3_EMAIL / TEST_3_PASSWORD         test account 3 (optional)
+#   GH_PAT not required.
+
+on:
+  workflow_dispatch:
+    inputs:
+      deadline_seconds:
+        description: 'How long the bot runs (bounded), in seconds'
+        type: number
+        default: 1500
+        required: false
+      test_count:
+        description: 'How many test accounts to check (1-3)'
+        type: number
+        default: 3
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: echobot-chain
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DELTACHAT_EMAIL: ${{ secrets.DELTACHAT_EMAIL }}
+      DELTACHAT_PASSWORD: ${{ secrets.DELTACHAT_PASSWORD }}
+      ECHOBOT_DEADLINE_SECONDS: ${{ inputs.deadline_seconds }}
+      TEST_COUNT: ${{ inputs.test_count }}
+      ACCOUNTS_DIR: .dc-accounts
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Restore bot profile cache
+        uses: actions/cache@v4
+        with:
+          # Unique per-run key so the post-job save always writes a new entry.
+          path: .dc-accounts
+          key: echobot-accounts-${{ github.run_id }}
+          restore-keys: echobot-accounts-
+
+      - name: Restore test account profiles
+        uses: actions/cache@v4
+        with:
+          path: test-accounts
+          key: echobot-test-accounts-${{ github.run_id }}
+          restore-keys: echobot-test-accounts-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run real-time echo test
+        env:
+          TEST_1_EMAIL: ${{ secrets.TEST_1_EMAIL }}
+          TEST_1_PASSWORD: ${{ secrets.TEST_1_PASSWORD }}
+          TEST_2_EMAIL: ${{ secrets.TEST_2_EMAIL }}
+          TEST_2_PASSWORD: ${{ secrets.TEST_2_PASSWORD }}
+          TEST_3_EMAIL: ${{ secrets.TEST_3_EMAIL }}
+          TEST_3_PASSWORD: ${{ secrets.TEST_3_PASSWORD }}
+        run: python scripts/test_echo.py

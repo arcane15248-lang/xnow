@@ -96,6 +96,11 @@ def main():
         else:
             log.info("Account already configured")
 
+        try:
+            addr = account.list_transports()[0]["addr"]
+            log.info("Bot address: %s", addr)
+        except Exception as ex:
+            log.info("Bot address: %s", email or "(unknown)")
         # Start the delivery I/O and let the core sync the inbox.
         account.start_io()
 
@@ -140,7 +145,7 @@ def main():
                         and not snapshot.is_info
                         and snapshot.text
                     ):
-                        log.info("Echoing message from id=%d (%d chars)", snapshot.from_id, len(snapshot.text))
+                        log.info("Echoing message from id=%d (%d chars): %s", snapshot.from_id, len(snapshot.text), snapshot.text[:160])
                         snapshot.chat.send_text(snapshot.text)
                     snapshot.message.mark_seen()
                 except Exception as ex:
