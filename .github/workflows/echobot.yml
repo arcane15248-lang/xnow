@@ -1,0 +1,85 @@
+name: Echobot
+
+# ArcaneChat / Delta Chat echo bot.
+#
+# GitHub-hosted jobs are capped at 6 hours, so this workflow keeps the bot alive
+# 24/7 in two ways:
+#   1. cron schedule every 4 hours (GitHub cron is best-effort), and
+#   2. an optional self-chain: every run re-triggers this same workflow with
+#      `gh workflow run` at the end of the run. The re-trigger uses the GH_PAT
+#      secret, because runs created by the default GITHUB_TOKEN do not count as
+#      "user-initiated" and cannot reliably trigger new workflow runs.
+
+on:
+  schedule:
+    - cron: '0 */4 * * *' # every 4 hours (UTC)
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: 'Re-trigger the next run when this one ends (24/7 chain)'
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  actions: write # needed to re-trigger this workflow with `gh workflow run`
+  contents: read # checkout
+
+concurrency:
+  group: echobot-chain
+  cancel-in-progress: false # let the current run finish instead of killing the bot
+
+jobs:
+  echobot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330 # stay well below the 6h hard limit
+    env:
+      DELTACHAT_EMAIL: ${{ secrets.DELTACHAT_EMAIL }}
+      DELTACHAT_PASSWORD: ${{ secrets.DELTACHAT_PASSWORD }}
+      DISPLAY_NAME: ${{ secrets.DISPLAY_NAME }}
+      SELF_STATUS: ${{ secrets.SELF_STATUS }}
+      ECHOBOT_DEADLINE_SECONDS: '13800' # 3h50m
+      ACCOUNTS_DIR: .dc-accounts
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Restore bot profile cache
+        uses: actions/cache@v4
+        with:
+          # Unique per-run key so the post-job save always writes a new entry.
+          # restore-keys loads the most recent previous profile on the next run.
+          path: .dc-accounts
+          key: echobot-accounts-${{ github.run_id }}
+          restore-keys: echobot-accounts-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run echobot
+        run: python echobot.py
+
+      - name: Re-trigger the next run (24/7 chain)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "GH_PAT secret not set: no self-chain."
+            echo "The cron schedule still starts the bot every 4 hours. For a guaranteed 24/7 chain,"
+            echo "set a personal access token as the GH_PAT secret (repo admin, actions:write)."
+            exit 0
+          fi
+          CHAIN="${{ inputs.chain }}"
+          if [ "$CHAIN" != "true" ] && [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "Not a scheduled run and chain input not set: leaving the chain to the cron schedule."
+            exit 0
+          fi
+          echo "Re-triggering next run on ${{ github.ref_name }}..."
+          gh workflow run "${{ github.workflow }}" --ref "${{ github.ref_name }}" -f chain=true

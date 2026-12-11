@@ -1,0 +1,12 @@
+# Local account profile (contains PGP keys — never commit)
+.dc-accounts/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Real-time test artifacts
+test-accounts/
+test-bot.log
